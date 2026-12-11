@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spirotech-mcp"
+dynamic = ["version"]
+description = "Unofficial MCP server and client for Spirotech i-connect (SpiroVent Superior vacuum degassers)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+authors = [{ name = "Mikael Wedlund" }]
+
+[project.scripts]
+spirotech = "spirotech.client:main"
+spirotech-mcp = "spirotech.server:main"
+
+[tool.setuptools]
+packages = ["spirotech"]
+
+[tool.setuptools.dynamic]
+version = { attr = "spirotech.__version__" }
