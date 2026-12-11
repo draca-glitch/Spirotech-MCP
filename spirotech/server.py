@@ -1,6 +1,10 @@
 """MCP server (stdio, JSON-RPC, stdlib only) for the Spirotech i-connect portal: the vacuum
 degassers of a heating or cooling system, their state, pressure, history and alerts. Read only.
 
+Why it exists: the portal's certificate has been broken since April 2024 and no one seems to be
+planning to fix it, so a browser only gets in past a warning page. Here the one certificate that
+was checked is accepted by its fingerprint (see client.py), which is the better way in.
+
 Run:  spirotech-mcp      (or python3 -m spirotech.server)
 Config: see client.py and settings.env.example.
 

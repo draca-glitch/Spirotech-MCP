@@ -7,6 +7,17 @@ system pressure, run time, work and fault history, alerts.
 
 Read only. Nothing here sends a command to a device or changes the account.
 
+## Why this exists
+
+The portal's HTTPS certificate has been broken since April 2024: it expired then, and in
+December 2026 the same expired certificate is still served. New ones have been issued every
+year (they show in the certificate transparency logs) and never installed, so it seems no one
+is planning to fix it. A browser stops at a warning page each time, and the only way past it is
+to click through blindly.
+
+So it is better to run this than to use the web page: the client accepts the one certificate
+you have checked and named, by its fingerprint, and nothing else (see "The certificate" below).
+
 Not affiliated with Spirotech. The portal has no published API; this talks to the same JSON
 endpoints its own web page uses, as observed in December 2026 (`docs/protocol.md`).
 
