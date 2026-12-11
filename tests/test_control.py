@@ -101,6 +101,12 @@ class Plans(Base):
         with self.assertRaisesRegex(SpirotechError, 'below the minimum'):
             self.plan('refill_pressure', 0.7)
 
+    def test_a_block_period_never_set_can_be_set(self):
+        plan = self.plan('block_1_start_day', 24)
+        self.assertEqual((plan['from'], plan['to'], plan['value']), (0, 24, '24'))
+        with self.assertRaisesRegex(SpirotechError, 'from 1 to 31'):
+            self.plan('block_1_start_day', 0)
+
     def test_a_setting_the_device_does_not_report_is_not_offered(self):
         with self.assertRaisesRegex(SpirotechError, 'cannot be set on this device'):
             self.plan('degass_2_start_hour', 5)

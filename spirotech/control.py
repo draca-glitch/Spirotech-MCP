@@ -165,6 +165,8 @@ def current(setting, live):
     """The value the device reports for a setting, or None when it reports none that fits the table."""
     raw = live.get('get' + setting.code)
     value = _number(raw)
+    if value == 0 and setting.code[:2] in ('BD', 'BM', 'KD', 'KM'):
+        return 0                                    # a block period that was never set has day and month 0
     if value is None or not setting.low - 1e-9 <= value <= setting.high + 1e-9 or _steps(value, setting) is None:
         return None
     return int(round(value)) if float(setting.step).is_integer() else round(value, 2)
