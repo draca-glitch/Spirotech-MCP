@@ -57,7 +57,7 @@ class Reads(unittest.TestCase):
         self.assertEqual(out['totals'], {'degass_time': '120h 5min', 'refill_time': '1h 2min', 'refill_volume': '17 L'})
         self.assertEqual(out['auto_degass'], ['22:00 - --:--'])
         self.assertEqual(out['device_clock'], '2026-01-01 12:00:30')
-        self.assertEqual(out['read_at_utc'], '2026-01-01 12:00:00Z')
+        self.assertEqual(out['reported_at_utc'], '2026-01-01 12:00:00Z')
         self.assertEqual(out['latest_events'][0], {'time': '2026-01-01 10:10', 'event': 'Degassing stop'})
         self.assertEqual(len(out['latest_events']), 3)
         self.assertEqual(out['latest_fault']['code'], 'W33')

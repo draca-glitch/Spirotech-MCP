@@ -1,13 +1,15 @@
 """Client (stdlib only) for the Spirotech i-connect portal, the web service a SpiroVent Superior
-vacuum degasser reports to: devices, live values, work and fault history, alerts. Read only:
-nothing here sends a command to a device.
+vacuum degasser reports to: devices, live values, work and fault history, alerts. This module
+reads; changing a device is control.py.
 
 Library:  Spirotech(load_config()).status()
 CLI:      spirotech devices | status | events | faults | alerts | values | stats | whoami | cert
+          spirotech settings | set | command | log        (changes: see control.py)
 
 Config: ~/.config/spirotech-mcp/secrets.env (SPIROTECH_USER, SPIROTECH_PASSWORD) and settings.env
-(SPIROTECH_URL, SPIROTECH_CERT_SHA256, SPIROTECH_CACHE); SPIROTECH_SECRETS / SPIROTECH_SETTINGS
-name other files, and a SPIROTECH_* variable in the environment wins over both.
+(SPIROTECH_URL, SPIROTECH_CERT_SHA256, SPIROTECH_CACHE, SPIROTECH_WRITES); SPIROTECH_SECRETS /
+SPIROTECH_SETTINGS name other files, and a SPIROTECH_* variable in the environment wins over both,
+except SPIROTECH_WRITES, which counts only in the settings file.
 
 TLS: the certificate is verified as usual. The portal has served an expired certificate for long
 stretches; for that case alone SPIROTECH_CERT_SHA256 names the one certificate to accept instead,
@@ -96,9 +98,11 @@ def _read_env(path):
 def load_config(environ=None):
     environ = os.environ if environ is None else environ
     cfg = {}
-    cfg.update(_read_env(environ.get('SPIROTECH_SETTINGS') or os.path.join(CONFIG_DIR, 'settings.env')))
+    settings = _read_env(environ.get('SPIROTECH_SETTINGS') or os.path.join(CONFIG_DIR, 'settings.env'))
+    cfg.update(settings)
     cfg.update(_read_env(environ.get('SPIROTECH_SECRETS') or os.path.join(CONFIG_DIR, 'secrets.env')))
     cfg.update({k: v for k, v in environ.items() if k.startswith('SPIROTECH_')})
+    cfg['_file_writes'] = settings.get('SPIROTECH_WRITES', '')      # the switch for changes counts only in the file
     return cfg
 
 
@@ -482,7 +486,7 @@ def shape_status(dev, live, text):
            'totals': {'degass_time': live.get('getTDT') or None, 'refill_time': live.get('getTRT') or None,
                       'refill_volume': live.get('getRVO') or None},
            'auto_degass': [live[k] for k in ('getDT1_full', 'getDT2_full') if live.get(k)],
-           'device_clock': when(live.get('getDAT')), 'read_at_utc': _received(live),
+           'device_clock': when(live.get('getDAT')), 'reported_at_utc': _received(live),
            'firmware': live.get('getFIR') or dev.get('firmware'),
            'latest_events': _history(live.get('getWHP_py3'), text, False)[:3],
            'latest_fault': (_history(live.get('getEHP_py3'), text, True) or [None])[0]}
@@ -493,8 +497,7 @@ def _paged(dev, live, code, rows):
     page, pages = _int(live.get(f'{code}_page')), _int(live.get(f'{code}_total_pages'))
     out = {'device': dev.get('name'), 'serial': dev['serial'], 'page': page, 'pages': pages, 'rows': rows}
     if pages and pages > 1:
-        out['note'] = ('Newest first. This is the one page the device reports; turning the page is a command to the '
-                       'device, which this client does not send.')
+        out['note'] = 'Newest first, page 1 is the latest. Another page is fetched by asking the device to turn to it.'
     return out
 
 
@@ -541,6 +544,39 @@ def shape_statistics(dev, live):
 
 
 # ---------------------------------------------------------------- command line
+def _history_page(s, control, kind, args):
+    dev = s.resolve(args.device)
+    live = control.turn_page(s, dev, kind, args.page) if args.page else None
+    return s.events(dev['serial'], live) if kind == 'events' else s.faults(dev['serial'], live)
+
+
+def _settings(s, control, args):
+    dev = s.resolve(args.device)
+    return control.list_settings(dev, s.live(dev['serial']))
+
+
+def _change(s, control, args):
+    """A change from the command line: the plan is shown, and sent only after a typed yes on a terminal."""
+    dev = s.resolve(args.device)
+    live = s.live(dev['serial'])
+    if args.command == 'set':
+        try:
+            value = json.loads(args.value)
+        except ValueError:
+            value = args.value
+        plan = control.plan_setting(dev, live, args.what, value)
+    else:
+        plan = control.plan_command(dev, live, args.what)
+    print(json.dumps({k: v for k, v in plan.items() if k not in ('command', 'value', 'kind')}, ensure_ascii=False, indent=1))
+    if not control.writes_enabled(s.cfg):
+        raise SpirotechError('changing a device is switched off. SPIROTECH_WRITES=1 in the settings file switches it on.')
+    if not sys.stdin.isatty():
+        raise SpirotechError('not sent: a change from the command line needs a person at a terminal to say yes')
+    if input('Send this to the device? Type yes: ').strip().lower() != 'yes':
+        raise SpirotechError('not sent')
+    return control.send(s, plan, args.wait)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='spirotech', description='Read a Spirotech i-connect account (read only).')
     parser.add_argument('--version', action='version', version=__version__)
@@ -549,20 +585,37 @@ def main(argv=None):
                         ('events', 'work history: degassing, refill, pump test'), ('faults', 'fault history'),
                         ('values', 'every value of a live reading'), ('stats', 'degassing statistics'),
                         ('alerts', "the portal's alerts"), ('whoami', 'who is logged in'),
-                        ('cert', 'the certificate the portal shows (sends no login)')):
+                        ('cert', 'the certificate the portal shows (sends no login)'),
+                        ('settings', 'the settings that can be changed, with value and range'),
+                        ('set', 'change one setting (asks before it sends)'),
+                        ('command', 'start degassing, manual stop, restart... (asks before it sends)'),
+                        ('log', 'the log of changes sent from here')):
         p = sub.add_parser(name, help=about)
-        if name in ('status', 'events', 'faults', 'values', 'stats'):
+        if name in ('set', 'command'):
+            p.add_argument('what', help='the setting, or the command' if name == 'set' else 'the command')
+        if name == 'set':
+            p.add_argument('value', help='the new value')
+        if name in ('status', 'events', 'faults', 'values', 'stats', 'settings'):
             p.add_argument('device', nargs='?', help='serial number, or part of the name or address')
+        if name in ('set', 'command'):
+            p.add_argument('--device', help='serial number, or part of the name or address')
+            p.add_argument('--wait', type=float, help='seconds to watch for the device to show the change')
+        if name in ('events', 'faults'):
+            p.add_argument('--page', type=int, help='page of the history, 1 is the latest')
         if name == 'values':
             p.add_argument('--match', help='only codes or labels holding this text')
     args = parser.parse_args(argv)
     cfg = load_config()
+    from . import control
     try:
         s = Spirotech(cfg)
         out = {'devices': s.devices, 'whoami': s.whoami, 'alerts': s.alerts, 'cert': s.certificate,
-               'status': lambda: s.status(args.device), 'events': lambda: s.events(args.device),
-               'faults': lambda: s.faults(args.device), 'stats': lambda: s.statistics(args.device),
-               'values': lambda: s.values(args.device, args.match)}[args.command]()
+               'status': lambda: s.status(args.device), 'stats': lambda: s.statistics(args.device),
+               'events': lambda: _history_page(s, control, 'events', args),
+               'faults': lambda: _history_page(s, control, 'faults', args),
+               'values': lambda: s.values(args.device, args.match),
+               'settings': lambda: _settings(s, control, args), 'log': lambda: control.read_log(cfg),
+               'set': lambda: _change(s, control, args), 'command': lambda: _change(s, control, args)}[args.command]()
     except SpirotechError as e:
         print(scrub(f'spirotech: {e}', cfg), file=sys.stderr)
         return 1

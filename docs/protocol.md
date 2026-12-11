@@ -33,7 +33,8 @@ with the numeric `id`, or an unknown serial, the answer is `500 "Corrupted datab
 ## Live reading
 
 `GET /api/devices/<serial>/live` answers one flat object, `{}` for an unknown device. Besides
-`status` (online), `dtype`, `firmware` and `date` (epoch seconds, the time of the answer) it
+`status` (online), `dtype`, `firmware` and `date` (epoch seconds, when the device last reported;
+the device seen reported every 40 seconds) it
 holds the device's values under three-letter codes with a `get` prefix, all as strings:
 
 | Code | Meaning |
@@ -57,11 +58,33 @@ The web page prints a fault as `E<id>` for an error and `W<id - 50>` for a warni
 Texts: the keys (`…_sup`) are translated by the page itself. The texts of the page's language
 sit in the HTML of any page as `window.App = {"state": {"intl": {"locale", "messages": {locale: {key: text}}}}}`.
 
-## Commands (not used by this client)
+## Commands
 
-`POST /api/devices/<serial>/set` with `{"deviceid", "command", "value"}` is how the page changes a
-setting, and also how it turns the page of a history (`setWHP`, `setEHP`) or of the statistics
-(`setWDS`, `setMDS`, `setYDS`). All of it goes to the device.
+`POST /api/devices/<serial>/set` with `{"deviceid": <serial>, "command", "value"}` answers
+`200 {"info": "Command set"}`. That is the portal taking the command, not the device.
+
+What the page sends, as read from its script:
+
+- A setting: `set` + the three-letter code, the value as the page shows it. Scaled by 100:
+  the pressures `MSP`, `DSP`, `REP`, and `LDP`, `UDP`, `MOP`, `MPD`, `FPS`, `BIL`, `BIH`.
+  Scaled by 10: `MRT`, `S11`. (The page uses `parseInt(100 * x)`, which turns 2.3 into 229;
+  this client rounds.)
+- The daily degassing times are six codes each: `DE1` start enabled, `DH1` and `DM1` start hour
+  and minute, `PE1`, `PH1`, `PM1` the same for the stop; `…2` for the second time. A block period
+  is `BEn` enabled, `BDn`/`BMn` start day and month, `KDn`/`KMn` stop day and month. `DBW` is
+  a bit per weekday, Monday = 1.
+- Manual commands, each with the value 1: `setMDE` start degassing, `setMST` manual stop,
+  `setMSR` reset the manual stop, `setMFC` critical system fill (types with refill), `setRST`
+  restart, `setPWR` the power button.
+- Pages: `setWHP` / `setEHP` with a page number, `setWDS` "week,year", `setMDS` "month,year",
+  `setYDS` year.
+- `setRCE` with the user's id every ten seconds while a device page is open, and `0` on leaving.
+- `setGRS`, `setIDR`, `setFSR`: factory resets and removing a paired device. Never sent here.
+
+**Observed on a real device:** `setEHP` 2 was answered "Command set" each time and the reading
+kept showing page 1 over several reports, with `setRCE` held, without it, and with the commands
+sent one at a time between reports. `setRCE` did not change how often the device reported
+either. So far no command has been seen to take effect.
 
 ## Alerts
 

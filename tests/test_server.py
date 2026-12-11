@@ -26,17 +26,16 @@ class Server(unittest.TestCase):
         text = res['content'][0]['text']
         return (text if res.get('isError') else json.loads(text)), bool(res.get('isError'))
 
-    def test_every_tool_is_listed_as_read_only(self):
+    def test_every_tool_is_listed(self):
         tools = server.handle({'id': 1, 'method': 'tools/list'})['tools']
-        self.assertEqual(len(tools), 8)
+        self.assertEqual(len(tools), 13)
         for tool in tools:
             self.assertTrue(tool['name'].startswith('spirotech_'))
-            self.assertTrue(tool['annotations']['readOnlyHint'])
             self.assertFalse(tool['inputSchema']['additionalProperties'])
 
     def test_initialize_carries_the_instructions(self):
         out = server.handle({'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}})
-        self.assertIn('Everything here reads', out['instructions'])
+        self.assertIn('Never confirm on your own judgment', out['instructions'])
 
     def test_every_tool_answers(self):
         for name, args in (('spirotech_whoami', {}), ('spirotech_devices', {}), ('spirotech_alerts', {'limit': 5}),

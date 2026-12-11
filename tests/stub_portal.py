@@ -17,6 +17,12 @@ class Portal:
         self.sessions = set()
         self.page_limit = None         # rows a page of the device list holds at most
         self.alerts = []
+        self.commands = []             # (serial, command, value) as they arrived
+        self.shown = {}                # serial -> the values a device shows instead of the ones of site_data
+        self.lag = 0                   # readings a device needs before it shows a command
+        self.waiting = []              # [readings left, serial, command, value]
+        self.spoil = None              # 'refuse': answer a command with an error; 'drop': hang up without an answer
+        self.seen_marked = 0
         portal = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -41,6 +47,23 @@ class Portal:
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get('Content-Length') or 0))
                 portal.requests.append(('POST', self.path))
+                parts = self.path.split('?')[0].split('/')
+                cookies = dict(c.strip().split('=', 1) for c in (self.headers.get('Cookie') or '').split(';') if '=' in c)
+                if self.path != '/login' and cookies.get('JSESSION') not in portal.sessions:
+                    return self._page()
+                if parts[1:3] == ['api', 'devices'] and parts[4:] == ['set']:
+                    sent = json.loads(body)
+                    if portal.spoil == 'drop':
+                        self.connection.close()
+                        return None
+                    if portal.spoil == 'refuse' and sent['command'] != 'setRCE':
+                        return self._send(500, {'error': 'no'})
+                    portal.commands.append((parts[3], sent['command'], sent['value']))
+                    portal.waiting.append([portal.lag, parts[3], sent['command'], str(sent['value'])])
+                    return self._send(200, {'info': 'Command set'})
+                if parts[1:] == ['api', 'alerts']:
+                    portal.seen_marked += 1
+                    return self._send(200, {'info': 'ok'})
                 if self.path != '/login':
                     return self._page(404)
                 sent = json.loads(body)
@@ -74,7 +97,7 @@ class Portal:
                 if parts[0] == 'devices' and len(parts) == 2:
                     return self._send(200, serials[parts[1]]) if parts[1] in serials else self._send(500, '"Corrupted database"')
                 if parts[0] == 'devices' and parts[2:] == ['live']:
-                    return self._send(200, site_data.live(parts[1]) if parts[1] in serials else {})
+                    return self._send(200, portal.live(parts[1]) if parts[1] in serials else {})
                 if parts == ['alerts']:
                     return self._send(200, {'results': portal.alerts, 'count': len(portal.alerts)})
                 if parts == ['alerts', 'count']:
@@ -89,6 +112,25 @@ class Portal:
             self.httpd.socket = context.wrap_socket(self.httpd.socket, server_side=True)
         self.url = f'{"https" if tls else "http"}://127.0.0.1:{self.httpd.server_address[1]}'
         threading.Thread(target=self.httpd.serve_forever, args=(0.02,), daemon=True).start()
+
+    def live(self, serial):
+        """What the device shows now. A command shows once the device has been read `lag` more times."""
+        for item in list(self.waiting):
+            if item[1] != serial:
+                continue
+            if item[0] > 0:
+                item[0] -= 1
+                continue
+            self.waiting.remove(item)
+            code, value = item[2][3:], item[3]
+            if code in ('WHP', 'EHP'):
+                self.shown.setdefault(serial, {})[f'get{code}_page'] = int(value)
+            elif code == 'MDE':
+                self.shown.setdefault(serial, {})['getWST'] = 'superior_states_dictionary_2_sup'
+            elif code != 'RCE':
+                scaled = code in ('MSP', 'DSP', 'REP', 'LDP', 'UDP', 'MOP', 'MPD', 'FPS')
+                self.shown.setdefault(serial, {})['get' + code] = f'{int(value) / 100:.1f}' if scaled else value
+        return {**site_data.live(serial), **self.shown.get(serial, {})}
 
     def forget_sessions(self):
         self.sessions.clear()
