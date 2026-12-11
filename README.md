@@ -69,7 +69,8 @@ spirotech command <command> [--device d]         start_degassing, manual_stop, .
 spirotech log                what was sent from here
 ```
 
-`events` and `faults` take `--page N`. `set` and `command` show the plan and send only after a
+`events` and `faults` take `--page N`; any page but the first is a command to the device, so it
+needs the switch below. `set` and `command` show the plan and send only after a
 typed `yes` on a terminal.
 
 `device` is a serial number or a part of the name or address; with one device it can be left
@@ -111,6 +112,8 @@ likely outcome and check on the device itself.
 Off by default. `SPIROTECH_WRITES=1` in `~/.config/spirotech-mcp/settings.env` switches it on;
 the same variable in the environment does not, so a command line cannot switch it on in passing.
 
+- **The model sees the token.** The yes of a person is enforced by your MCP client asking
+  before it runs a changing tool, not by this server. Keep those tools out of any allow-list.
 - **Two calls.** `spirotech_set` and `spirotech_command` first answer with a preview (the
   setting, its value now, the new one) and a `confirm_token`, and send nothing. The second call
   repeats the arguments with the token. The token is good once, for five minutes, for exactly

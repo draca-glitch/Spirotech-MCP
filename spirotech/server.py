@@ -219,8 +219,9 @@ DEVICE = {'type': 'string', 'description': 'Serial number as spirotech_devices l
                                            'the device (case and accents do not matter). May be left out when the login has one device.'}
 REFRESH = {'type': 'boolean', 'description': 'Ask the portal again even if a reading from the last half minute is at hand.'}
 READ = {'device': DEVICE, 'refresh': REFRESH}
-PAGE = {'type': 'integer', 'description': 'Page of the history, 1 (default) is the latest. Another page is fetched by asking the '
-                                          'device to turn to it, which takes up to a few minutes; afterwards it is turned back.'}
+PAGE = {'type': 'integer', 'description': 'Page of the history, 1 (default) is the latest. Another page is fetched by sending '
+                                          'the device a command to turn to it (only where changes are switched on), which takes '
+                                          'up to a few minutes; afterwards it is turned back.'}
 WAIT = {'type': 'number', 'description': f'Seconds to wait at most for the device to show it, 0 to {control.MAX_VERIFY:g}. '
                                          f'Default {control.DEFAULT_VERIFY:g}.'}
 TOKEN = {'type': 'string', 'description': 'The confirm_token of the preview, after the user said yes to it. Leave out to get the preview.'}

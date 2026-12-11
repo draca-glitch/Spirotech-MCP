@@ -7,7 +7,7 @@ reports, which is every few minutes, or every half minute while the "remote cont
 
 Rules of this module:
   - nothing is sent unless SPIROTECH_WRITES=1 stands in the settings FILE (the environment does
-    not count), except turning the page of a history, which changes nothing of the plant;
+    not count); that holds for turning the page of a history too, since it is a command;
   - a change is planned first (plan_setting, plan_command) and sent from the plan (send);
   - a line goes into the log before every send; no line, no send;
   - a setting is offered only when the device reports a current value that fits the table
@@ -405,6 +405,9 @@ def turn_page(s, dev, kind, page, wait=None, sleep=time.sleep):
         raise SpirotechError(f'page goes from 1 to {pages}')
     if _int(live.get(f'get{code}_page')) == page:
         return live
+    if not writes_enabled(s.cfg):
+        raise SpirotechError('another page than the one the device reports needs a command to the device, and those are '
+                             'switched off. SPIROTECH_WRITES=1 in the settings file switches them on.')
     _fresh_session(s)
     base = {'who': s.me.get('email'), 'serial': dev['serial'], 'command': 'set' + code, 'value': str(page), 'what': f'{kind} page'}
     log(s.cfg, state='sending', **base)

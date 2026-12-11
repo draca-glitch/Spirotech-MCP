@@ -228,6 +228,12 @@ class SwitchedOff(Base):
         self.assertEqual(self.portal.commands, [])
         self.assertFalse(os.path.exists(self.log))
 
+    def test_a_history_page_is_a_command_too(self):
+        with self.assertRaisesRegex(SpirotechError, 'switched off'):
+            control.turn_page(self.s, self.dev, 'events', 2, 5)
+        self.assertEqual(control.turn_page(self.s, self.dev, 'events', 1, 5)['getWHP_page'], 1)
+        self.assertEqual(self.portal.commands, [])
+
     def test_the_environment_cannot_switch_it_on(self):
         with mock.patch.dict(os.environ, {'SPIROTECH_WRITES': '1'}):
             self.assertFalse(control.writes_enabled(load_config()))
